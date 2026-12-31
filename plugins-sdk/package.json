@@ -1,0 +1,7 @@
+{
+  "name": "@notego/plugin-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "NoteGo plugin SDK (placeholder, implemented in Task 16)",
+  "type": "module"
+}

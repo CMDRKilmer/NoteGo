@@ -1,69 +1,52 @@
 import { useEffect } from "react";
+import { commands, events } from "./bindings";
 import { useAppStore } from "./store/appStore";
-import { ipc } from "./lib/ipc";
-import { vaultEvents } from "./lib/events";
-import { WelcomeScreen } from "./components/Welcome/WelcomeScreen";
-import { AppLayout } from "./components/Layout/AppLayout";
 
-/**
- * 主应用入口
- *
- * - 启动时尝试读取已保存的 Vault
- * - 未选择 Vault → 渲染欢迎页
- * - 已选择 Vault → 渲染三栏主布局
- * - 全局监听 `vault://note` 事件，自动同步 `notes` 列表
- */
-function App(): JSX.Element {
-  const vault = useAppStore((s) => s.vault);
-  const setVault = useAppStore((s) => s.setVault);
-  const setNotes = useAppStore((s) => s.setNotes);
-  const removeNote = useAppStore((s) => s.removeNote);
+export function App() {
+  const status = useAppStore((state) => state.status);
+  const coreVersion = useAppStore((state) => state.coreVersion);
+  const setReady = useAppStore((state) => state.setReady);
+  const setError = useAppStore((state) => state.setError);
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    let cancelled = false;
+    let active = true;
+    let unlisten: (() => void) | undefined;
 
-    // 1) 拉取当前 Vault
-    ipc
-      .getCurrentVault()
-      .then((v) => {
-        if (cancelled) return;
-        if (v) {
-          setVault(v);
-          return ipc.listNotes().then(setNotes);
-        }
-        return undefined;
+    void events.appReady
+      .listen((event) => {
+        if (active) setReady(event.payload.core_version);
       })
-      .catch((err) => {
-        console.error("[App] failed to read current vault:", err);
+      .then((dispose) => {
+        if (active) unlisten = dispose;
+        else dispose();
+      })
+      .catch(() => {
+        // The command below reports shell connectivity errors.
       });
 
-    // 2) 全局监听笔记变更
-    vaultEvents
-      .onNoteChanged((e) => {
-        if (e.type === "deleted") {
-          removeNote(e.path);
-        } else {
-          // created / modified / renamed 都做一次 list 简化处理
-          ipc.listNotes().then(setNotes).catch(console.error);
-        }
+    commands
+      .coreInfo()
+      .then((info) => {
+        if (active) setReady(info.version);
       })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlisten = fn;
-        }
+      .catch(() => {
+        if (active) setError();
       });
 
     return () => {
-      cancelled = true;
-      if (unlisten) unlisten();
+      active = false;
+      unlisten?.();
     };
-  }, [setVault, setNotes, removeNote]);
+  }, [setReady, setError]);
 
-  if (!vault) return <WelcomeScreen />;
-  return <AppLayout />;
+  return (
+    <main className="shell">
+      <h1 className="title">NoteGo</h1>
+      <p className="status" data-status={status}>
+        {status === "booting" && "正在启动…"}
+        {status === "ready" && `骨架已就绪 · notego-core v${coreVersion ?? ""}`}
+        {status === "error" && "无法连接后端核心"}
+      </p>
+    </main>
+  );
 }
-
-export default App;

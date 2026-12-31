@@ -1,214 +1,292 @@
-# Tasks — NoteGo 类 Obsidian 笔记软件
+# Tasks — NoteGo v2
 
-> 实施顺序按"自底向上"原则：先打通骨架与文件 IO，再叠加索引 / 链接 / 视图 / 同步 / 插件。
+> 对应 [spec.md](./spec.md)。每个 Task 都标注了覆盖的需求编号，验收项与 [checklist.md](./checklist.md) 一一对应。
 
----
-
-## Task 1: 项目骨架与工具链 ✅
-**目标**: 初始化 Tauri 2.x 项目，配置 Rust 后端 + React/TypeScript 前端 + Vite + 包管理与 CI 脚本。
-
-- [x] SubTask 1.1: 使用 `pnpm create tauri-app` 初始化 `notego` 应用 (前端选 React + TypeScript + Vite) — **手写所有配置文件，跳过交互式创建**
-- [x] SubTask 1.2: 配置 `Cargo.toml` 依赖：`tauri` `serde` `tokio` `rusqlite` `notify` `pulldown-cmark` `aws-sdk-s3` `keyring` `anyhow` `tracing`
-- [x] SubTask 1.3: 配置 `package.json` 依赖：`@tauri-apps/api` `@codemirror/*` `cytoscape` `katex` `mermaid` `fuse.js` `zustand` — 核心依赖已就位，扩展包在对应 Task 中添加
-- [x] SubTask 1.4: 添加 `pnpm dev` / `pnpm build` / `pnpm tauri dev` / `pnpm tauri build` 脚本
-- [x] SubTask 1.5: 配置 GitHub Actions：Windows / macOS / Linux 三平台并行构建
-
-**验证**:
-- `pnpm tauri dev` 成功启动空窗口 — 待用户首次 `pnpm install` 后验证
-- `pnpm tauri build` 在当前平台产出可执行文件 — 待用户首次 `pnpm install` 后验证
-
-**交付物**: 33 个文件已落盘（含 8 个 Rust、12 个 TS/TSX、5 个配置、3 个 CI/git、5 个样式/README）
+## 工作约定（完成定义 DoD）
+1. **勾选 = 已验证**：SubTask 只有在代码合并且对应验证实际跑过后才能勾 [x]。“待验证”“理论上达标”一律不能勾。
+2. **留证据**：勾选时在行尾附上证据，如测试名、基准测试数据、PR 号、截图路径。
+3. **部分完成**：用 `[~]` 标记，并写明缺什么；不允许用 [x] 加备注 TODO 的写法。
+4. **改需求先改 spec**：实现中发现需求要变，先改 spec.md，三份文档同步后再写代码。
+5. **CI 必须全绿**：`cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`、`pnpm typecheck`、`pnpm lint`、`pnpm test`。
 
 ---
 
-## Task 2: Vault 管理与文件 IO ✅
-**目标**: 实现 Vault（笔记库）的选择 / 创建 / 打开，以及对 `.md` 文件的 CRUD。
+## M1 本地核心
 
-- [x] SubTask 2.1: Rust 端实现 `Vault::open(path)` `Vault::create(path)`，校验可写性、初始化 `.notego/` 配置目录 — `fs.rs` 完整实现，含路径安全（拒绝绝对路径 / `..` 越界）、SHA-256 稳定 ID
-- [x] SubTask 2.2: Rust 端实现 `Note::read` `Note::write` `Note::delete` `Note::rename` 原子操作 — `tempfile` + `tokio::fs` 原子写
-- [x] SubTask 2.3: 集成 `notify` 监听 Vault 目录变更，封装为 Tauri Event 推送给前端 — `watcher.rs` + `WatcherSlot` 保活机制
-- [x] SubTask 2.4: 前端实现"选择 Vault"对话框、`tauri-plugin-dialog` — `ipc.openVaultDialog`
-- [x] SubTask 2.5: 前端实现三栏布局：左文件树 / 中编辑器 / 右反向链接面板 — `AppLayout` + `Sidebar`（含搜索 + 新建） + `BacklinksPanel` + `Editor`（textarea + 500ms 防抖）
+### Task 1: 工程骨架与工具链
+**覆盖**: R1.3（部分）、R20.1、R20.6
+- [ ] 1.1 把现有原型代码归档到分支 `prototype-v0`，主干清空后重建
+- [ ] 1.2 建 Cargo workspace：`crates/notego-core`（lib，不依赖 Tauri）+ `src-tauri`（app）
+- [ ] 1.3 前端：Vite + React + TS（strict）+ zustand + ESLint + Prettier + vitest；pnpm workspace 里预留 `plugins-sdk/`
+- [ ] 1.4 接入 `tauri-specta`：Rust 命令和事件类型自动生成 `src/bindings.ts`，CI 检查生成文件没有过期
+- [ ] 1.5 Tauri 配置：严格 CSP（不允许 `unsafe-inline` 脚本）、最小 capability 集合
+- [ ] 1.6 CI（GitHub Actions）：三个桌面平台跑检查和测试；PR 必须全绿才能合并
+- [ ] 1.7 写开发文档 `docs/dev/setup.md`：环境要求、常用命令
 
-**验证**:
-- 通过界面新建/重命名/删除笔记，磁盘文件同步变化 — 待 `pnpm install` + `pnpm tauri dev` 端到端验证
-- 外部编辑器修改后 UI 在 1 秒内刷新 — `vault://note` 事件机制已就绪
+**验证**: 三个平台 `pnpm tauri dev` 都能显示空白主窗口；CI 全绿
 
-**交付物**: 3 个新建（watcher.rs, events.ts, appStore.ts）+ 13 个修改
+### Task 2: 平台适配层与移动端冒烟
+**覆盖**: R1、R20.3（抽象层）
+> 尽早证明移动端能跑通，降低后面的风险。
+- [ ] 2.1 `tauri android init` / `tauri ios init`，空应用能在模拟器 / 真机上启动
+- [ ] 2.2 `SecretStore` trait 加各平台实现：桌面用 keyring；iOS / Android 先选型（Keychain / Keystore 插件或自己写 Kotlin / Swift 插件）并做出原型
+- [ ] 2.3 `AppPaths`：AppData、默认 Vault 位置（各平台）
+- [ ] 2.4 `device.json`：生成 device_id、默认设备名
+- [ ] 2.5 冒烟验证：移动端用 rusqlite (bundled) 读写一个数据库、用 aws-sdk-s3 (rustls) 访问一个 HTTPS 端点
+- [ ] 2.6 把移动端 debug 构建加入 CI（Android 必做；iOS 用 macOS runner）
 
----
+**验证**: 5 个平台都能存取一个 secret、跑通 SQLite 和 HTTPS；把选型结论写进 `docs/dev/adr/0001-mobile-secret-store.md`
 
-## Task 3: SQLite 索引 ✅
-**目标**: 为 Vault 建立高效索引，支持按元数据 / 标签 / 链接查询。
+### Task 3: Vault 与文件操作
+**覆盖**: R2、R3、R4.2
+- [ ] 3.1 `Vault::open/create`：可写性检查、`.notego/vault.json`、`vaults.json` 登记、多 Vault 切换（R2.1–R2.3）
+- [ ] 3.2 路径安全模块：规范化（NFC）、拒绝绝对路径 / `..` / 越界符号链接；跨平台文件名校验（R3.3、R3.6）
+- [ ] 3.3 `VaultWriter`：原子写（临时文件 + rename + fsync）、自写登记表（path + hash，带 TTL）（R3.2、R4.2）
+- [ ] 3.4 新建（`未命名 N`）、重命名、移动、删除（系统回收站 / `.trash/`）（R3.1、R3.4）
+- [ ] 3.5 附件写入：附件目录配置、重名加序号（R3.5）
+- [ ] 3.6 IPC 命令和前端 `ipc` 封装（使用生成的绑定）
 
-- [x] SubTask 3.1: 设计索引表结构：`notes(id, path, title, mtime, size, hash)` `tags(note_id, tag)` `links(from_id, to_id, kind, position)` `meta(key, value)` — `index.rs` 完整实现，含 `notes_fts` FTS5 虚拟表 + 触发器维护
-- [x] SubTask 3.2: Rust 端封装 `Index::upsert_note` / `Index::remove_note` / `Index::query_*` 接口 — 含 `get_backlinks` / `search` / `notes_with_tag` / `all_tags` / `count_notes`
-- [x] SubTask 3.3: 实现"全量重建索引"与"增量更新"两种模式 — `rebuild` 分批 1000 条/事务，`upsert_note` 增量；Vault 集成 `Arc<Index>`
-- [x] SubTask 3.4: 启动时自动校验索引与文件系统一致性，差异部分全量重建 — `Vault::open` 检测索引为空时自动 `reindex_all`
+**验证**: core 单元测试覆盖路径安全的边界（Windows 保留名、Unicode、长路径）；用 kill -9 模拟断电，确认原子写不会损坏文件
 
-**验证**:
-- 10,000 笔记全量索引构建 < 30 秒 — 分批事务 + FTS5 触发器维护，理论上达标，需运行时基准测试
-- 单笔记修改后增量更新 < 200ms — `write_note` 同步索引，upsert 单行 < 1ms
+### Task 4: Markdown 解析器
+**覆盖**: R5、R6（语法部分）、R8.1
+- [ ] 4.1 用 pulldown-cmark 的 offset 迭代器标记代码块、行内代码、数学区间（R5.2）
+- [ ] 4.2 wikilink / 嵌入 / `#标题` / `#^块ID` / 显示文本的解析，以及 Markdown 内部链接的提取
+- [ ] 4.3 标签识别规则（R8.1），以及 front matter 中 `tags` / `aliases` 的解析和容错（R5.3）
+- [ ] 4.4 标题、块 ID、正文纯文本的提取
+- [ ] 4.5 共享测试用例 `fixtures/syntax/*.md` 加期望的 JSON，同时给 Rust 解析器和前端 remark 插件使用
+- [ ] 4.6 proptest / fuzz：输入任意字节都不会 panic
 
-**交付物**: 6 个新建/重写 + 3 个修改
+**验证**: 单元测试覆盖 R5、R6、R8.1 的每一条规则；解析 10k 样本库总耗时 ≤ 5 秒
 
----
+### Task 5: 索引与一致性
+**覆盖**: R4、R19（索引相关）、R21.3
+- [ ] 5.1 index.db 建表（按 spec 的表结构）、`schema_version` / `parser_version` 不匹配时重建
+- [ ] 5.2 全量重建：并行解析（rayon）+ 每 1000 条一个事务写入；FTS5 trigram
+- [ ] 5.3 增量更新：`upsert_note` / `remove_note`，以及新增 / 删除笔记后对受影响链接的重新解析
+- [ ] 5.4 打开 Vault 时的差异扫描（R4.3），通过进度事件通知前端
+- [ ] 5.5 桌面 Watcher：notify、300ms 防抖、自写抑制（R4.1、R4.2）
+- [ ] 5.6 移动端回到前台时触发差异扫描的钩子（R4.3）
+- [ ] 5.7 索引损坏时自动重建（R21.3）
+- [ ] 5.8 `bench` 工具：生成 10k / 5k 样本库，criterion 基准测试（索引、增量更新）
 
-## Task 4: Markdown 解析与双向链接 ✅
-**目标**: 解析 `[[wiki]]` 语法，构建双向链接图。
+**验证**: 基准测试报告满足 R19 的“冷启动索引”和“保存 → 更新”两项；集成测试：外部修改、删除、重命名后索引正确
 
-- [x] SubTask 4.1: 基于 `pulldown-cmark` 实现自定义解析器，扩展识别 `[[]]` `[[|alias]]` `[[path/]]` — `parser.rs` 完整实现
-- [x] SubTask 4.2: 解析 `#tag` `##tag`（标题中的标签）`#嵌套/子标签` — 正则 + 代码块跳过
-- [x] SubTask 4.3: 解析 YAML Front Matter 中的 `tags:` `aliases:` 字段 — `serde_yaml`
-- [x] SubTask 4.4: 将解析结果写入索引 `links` / `tags` 表 — `fs::reindex_note` / `reindex_all` 集成 parser
-- [x] SubTask 4.5: 提供 IPC：`get_backlinks(note_id)` `resolve_link(text)` `get_unresolved_links()` — commands.rs + lib.rs
+### Task 6: 链接解析、反向链接与重命名改写
+**覆盖**: R6、R7
+- [ ] 6.1 `resolver`：按 R6.1 的顺序匹配和消歧；纯函数，表驱动测试
+- [ ] 6.2 查询接口：反向链接（含行上下文）、未链接提及、出链、未解析列表（R6.3、R6.4）
+- [ ] 6.3 重命名改写计划（纯函数）：输入旧路径和新路径，输出各文件的文本补丁；保留显示文本、锚点和书写形式（R7.1）
+- [ ] 6.4 执行改写：通过 VaultWriter 批量写入，记录撤销日志，支持“撤销重命名”
+- [ ] 6.5 文件夹重命名、附件重命名，以及外部重命名时只重新解析不改写（R7.2）
 
-**验证**:
-- 输入 `[[测试]]` 后，反向链接面板立即出现引用来源 — 解析 + 索引写入 + 事件刷新已闭环
-- 重命名目标笔记后所有引用自动更新 — `Index::rename_note` + `resolve_link_targets` 批量更新；**body 文本级 `[[old]] → [[new]]` 替换**留 TODO
-
-**交付物**: 1 个新建（TagTree.tsx）+ 10 个修改
-
-**附注**:
-- 9 个 parser 单元测试已编写（5 个必备 + 4 个扩展）
-- 代码块检测仅识别 fenced code（```/~~~），不识别 4 空格缩进块
-- 文本级链接重写（body 替换）作为 TODO 留给后续 Task
-
----
-
-## Task 5: 编辑器与渲染 ✅
-**目标**: 提供 CodeMirror 6 写作视图 + 阅读模式 Markdown 增强渲染。
-
-- [x] SubTask 5.1: 集成 CodeMirror 6，配置 Markdown 语言、主题、快捷键（`[[` 触发补全、`Ctrl+B/I/K` 加粗/斜体/链接）— `CodeMirrorEditor.tsx` + `oneDark` + 历史/补全/搜索/快捷键
-- [x] SubTask 5.2: 实现 `[[` 自动补全弹窗（基于索引实时查询）— `wikiCompletion.ts` + 空查询 fallback 到 list_notes
-- [x] SubTask 5.3: 集成 `react-markdown` + `remark-gfm` + `rehype-katex` + `rehype-raw` + `remark-math` — `MarkdownView.tsx`
-- [x] SubTask 5.4: 实现阅读 / 实时双视图切换 (`Ctrl+E`) — 源码/分屏/预览三模式 (`mode` state)
-- [x] SubTask 5.5: 实现悬停预览组件 (Hover Popover) — `WikiLinkRenderer.tsx` + 预览缓存 + 500 字符
-
-**验证**:
-- 输入 ```mermaid 代码块渲染为流程图 — `MermaidBlock.tsx` + mermaid 10.x render API
-- 悬停链接弹出预览卡片 — WikiLink onMouseEnter 触发 + 前 500 字片段
-
-**交付物**: 7 个新建 + 7 个修改
-
-**附注**:
-- `Ctrl+B/I/K` 加粗/斜体/链接 依赖 CodeMirror 默认 keymap（已通过 `defaultKeymap` 提供）
-- `Ctrl+E` 双视图切换在 `setMode` 工具栏实现，**未绑定快捷键**——可后续补
-- Mermaid 通过 `optimizeDeps.exclude` 排除
+**验证**: 改写测试覆盖：短名 / 路径 / 别名 / 显示文本 / `#标题` / 嵌入 / 改名后出现歧义 / 文件夹移动；撤销后文件内容逐字节和原来一致
 
 ---
 
-## Task 6: 知识图谱视图
-**目标**: 渲染全局 / 局部知识图谱。
+## M2 桌面可用
 
-- [ ] SubTask 6.1: 集成 Cytoscape.js，封装 `GraphView` 组件
-- [ ] SubTask 6.2: 实现力导向布局 (`cose-bilkent`) 并支持拖拽 / 缩放 / 平移
-- [ ] SubTask 6.3: 节点大小 = log(度数 + 1)，颜色 = 标签哈希
-- [ ] SubTask 6.4: 局部图谱：BFS 取 N 跳邻居
-- [ ] SubTask 6.5: 过滤：标签过滤、关键字搜索过滤
+### Task 7: 应用外壳、命令系统与主题
+**覆盖**: R1.1、R1.2、R9.3、R9.4、R16
+- [ ] 7.1 欢迎页（R1.1 的三个入口，其中“从 S3 恢复”先放占位）、Vault 切换器
+- [ ] 7.2 响应式布局：桌面三栏（可折叠、宽度可拖），移动端单栏的骨架
+- [ ] 7.3 标签页系统和 `workspace.json` 的保存与恢复（R1.2、R9.3）
+- [ ] 7.4 CommandRegistry：注册命令、绑定快捷键、检测冲突、设置界面里的快捷键编辑（R9.4）
+- [ ] 7.5 设置框架：分区、按 Vault / 按设备存储
+- [ ] 7.6 CSS 变量主题（亮 / 暗 / 跟随系统）、`appearance.css` 热加载与一键禁用、排版设置（R16）
+- [ ] 7.7 通知 / 错误提示组件，状态栏
 
-**验证**:
-- 100 节点图谱渲染 < 1 秒，60fps 拖拽
-- 局部图谱点击节点高亮邻居
+**验证**: E2E 测试：选 Vault → 关闭 → 重启后恢复布局；切换主题立即生效
 
----
+### Task 8: 编辑器
+**覆盖**: R3.5、R4.4、R6.2、R8.3、R9
+- [ ] 8.1 CodeMirror 6：Markdown 高亮、多光标、查找替换、列表续行、Tab 缩进、`Mod-b/i/k`
+- [ ] 8.2 自动保存（R3.2 的触发条件）与外部修改冲突提示（R4.4）
+- [ ] 8.3 `[[` 补全（文件名 / 别名 / 拼音、`#标题`、`#^块`）与 `#` 标签补全（R6.2）
+- [ ] 8.4 编辑器里的链接装饰：`Ctrl/Cmd+点击` 跳转、未解析链接样式
+- [ ] 8.5 粘贴 / 拖入附件（R3.5）
+- [ ] 8.6 属性面板（R8.3）
+- [ ] 8.7 源码 / 阅读 / 分屏切换，`Mod-e`（R9.1）
+- [ ] 8.8 反向链接 / 出链侧边面板（R6.3、R6.4 的 UI）
 
-## Task 7: 搜索与命令面板
-**目标**: 全局快速搜索 + 命令面板。
+**验证**: E2E 测试：输入 `[[` → 选中 → 反向链接面板出现来源；粘贴图片生成文件和链接
 
-- [ ] SubTask 7.1: SQLite FTS5 虚拟表，索引 `title` `body` `tags`
-- [ ] SubTask 7.2: 前端命令面板组件 (类似 VSCode `Ctrl+P`)，支持模糊匹配 + 高亮
-- [ ] SubTask 7.3: 高级搜索语法：`tag:x` `path:/daily` `title:foo`
-- [ ] SubTask 7.4: 注册常用命令：新建笔记、切换主题、打开图谱、立即同步
+### Task 9: 阅读模式渲染
+**覆盖**: R6.5、R6.6、R10
+- [ ] 9.1 unified 渲染管线，按 R10.2 的固定顺序；自定义 sanitize 白名单
+- [ ] 9.2 remark 插件：wikilink、嵌入、callout（12 种，支持折叠）、标签；通过 Task 4.5 的共享测试用例
+- [ ] 9.3 KaTeX、lowlight 代码高亮（语言按需加载）、Mermaid（懒加载，出错时显示错误框）
+- [ ] 9.4 嵌入渲染：最多 3 层、循环检测、图片 / PDF 嵌入（R6.6）
+- [ ] 9.5 悬停预览卡片：桌面悬停 500ms，移动长按（R6.5）
+- [ ] 9.6 任务复选框回写（R10.3）、外部链接用系统浏览器打开、远程图片开关（R10.4）
+- [ ] 9.7 XSS 测试集：`<script>`、`onerror`、`javascript:`、SVG 注入
 
-**验证**:
-- 10,000 笔记中搜索关键字 < 100ms
-- 命令面板支持中文模糊匹配
-
----
-
-## Task 8: S3 同步
-**目标**: 实现 S3 兼容协议的 Vault 同步。
-
-- [ ] SubTask 8.1: 集成 `aws-sdk-s3` (Rust)，封装 `S3Client::list` `put` `get` `delete`
-- [ ] SubTask 8.2: 设置面板：S3 配置表单 + 测试连接
-- [ ] SubTask 8.3: 凭据使用 `keyring` 加密存储
-- [ ] SubTask 8.4: 实现同步引擎：清单对比 → 上传 / 下载 → 墓碑清理 → 冲突解决
-- [ ] SubTask 8.5: 防抖队列 + 离线日志 + 自动重试
-- [ ] SubTask 8.6: 同步状态 UI：顶栏图标 + 进度浮窗 + 冲突列表
-
-**验证**:
-- A 端新建笔记 → B 端 5 秒内收到
-- 同文件双端修改 → 冲突解决，保留两版本
+**验证**: 共享测试用例的渲染快照测试；XSS 测试集全部被清除；Mermaid / KaTeX / callout 人工检查截图归档
 
 ---
 
-## Task 9: 插件系统
-**目标**: 提供受限沙箱的插件机制。
+## M3 检索与导航
 
-- [ ] SubTask 9.1: 设计插件 manifest (`plugin.json`)：id / name / version / permissions / entry
-- [ ] SubTask 9.2: 插件格式：JS 入口 + WASM 扩展 (可选)
-- [ ] SubTask 9.3: 沙箱：通过 iframe + postMessage 隔离，仅暴露 `notego.api` 白名单
-- [ ] SubTask 9.4: 插件 API：`registerCommand` `registerView` `onNoteOpen` `addRibbonIcon` `getActiveNote`
-- [ ] SubTask 9.5: 插件市场页面：浏览 / 一键安装 / 卸载
+### Task 10: 搜索、快速切换、命令面板与标签视图
+**覆盖**: R8.2、R11
+- [ ] 10.1 查询解析器（R11.2 的语法），语法错误时退化为纯文本；单元测试
+- [ ] 10.2 FTS5 trigram 查询、少于 3 个字符时退化为 LIKE、bm25 排序、高亮片段（R11.1）
+- [ ] 10.3 搜索面板 UI（按笔记分组，结果可点击跳转）
+- [ ] 10.4 快速切换：标题 / 别名模糊匹配 + 拼音（`pinyin-pro`），没有匹配时可新建
+- [ ] 10.5 命令面板（数据来自 CommandRegistry）
+- [ ] 10.6 标签树视图（R8.2）
+- [ ] 10.7 搜索替换：预览、执行、撤销（R11.3，仅桌面）
 
-**验证**:
-- 安装示例插件 "字数统计" 后状态栏出现字数
-- 恶意插件尝试 `fetch('http://evil')` 被沙箱拒绝
+**验证**: 基准测试：搜索 P95 ≤ 100 ms、快速切换 ≤ 30 ms；中文测试：“知识”“知识图谱”“zstp”（拼音首字母）都能命中
 
----
+### Task 11: 知识图谱
+**覆盖**: R12
+- [ ] 11.1 从索引导出图数据（节点 / 边增量更新）
+- [ ] 11.2 Sigma.js + graphology 渲染；ForceAtlas2 在 Web Worker 里跑
+- [ ] 11.3 节点大小按 log(度数+1)；用户自定义颜色分组；悬停高亮邻居；点击跳转
+- [ ] 11.4 局部图谱，深度 1–3（R12.2）
+- [ ] 11.5 用 R11.2 的查询语法过滤、孤立节点开关、显示附件 / 标签 / 未解析节点的开关（R12.3）
 
-## Task 10: 主题与外观
-**目标**: 主题系统 + 自定义 CSS。
-
-- [ ] SubTask 10.1: 定义 CSS 变量主题 (亮 / 暗)
-- [ ] SubTask 10.2: 跟随系统主题 (`prefers-color-scheme`)
-- [ ] SubTask 10.3: 加载 `<Vault>/.notego/appearance.css`
-- [ ] SubTask 10.4: 字体 / 字号 / 行距设置
-
-**验证**:
-- 切换主题立即生效
-- 自定义 CSS 覆盖默认样式
+**验证**: 10k 样本库：首帧 ≤ 2 秒、交互 ≥ 30 fps（用 Performance 面板录制并归档）
 
 ---
 
-## Task 11: 跨平台打包与自动更新
-**目标**: 多平台分发 + 自动更新。
+## M4 同步
 
-- [ ] SubTask 11.1: 配置 Tauri Bundle：Windows MSI / NSIS、macOS DMG、Linux AppImage / deb
-- [ ] SubTask 11.2: 代码签名：Windows EV 证书、macOS Developer ID
-- [ ] SubTask 11.3: 集成 `tauri-plugin-updater`，通过 S3 / GitHub Releases 分发新版本
-- [ ] SubTask 11.4: 在 CI 中自动化版本号、变更日志、构建、上传
+### Task 12: S3 适配与同步引擎
+**覆盖**: R13.1–R13.8
+- [ ] 12.1 `RemoteStore` trait（list / head / get / put 带条件 / copy / delete / 分片上传）、aws-sdk-s3 实现，加一个内存假实现用于测试
+- [ ] 12.2 测试连接与能力探测（R13.1）
+- [ ] 12.3 sync.db：Base 快照、待同步队列、冲突记录
+- [ ] 12.4 本地扫描（复用索引里的 hash）和排除规则（R13.3）
+- [ ] 12.5 **planner 纯函数**：实现 R13.4 决策表和重命名识别；穷举表驱动测试 + proptest（随机操作序列，最终两端一致且不丢数据）
+- [ ] 12.6 executor：按 R13.6 的顺序执行；逐文件提交 Base；412 时重新决策；`trash/` 保留
+- [ ] 12.7 锁：优先用条件写，不支持时用 `lock.json` 租约（60 秒，带续期）
+- [ ] 12.8 触发器：打开 / 回到前台 / 保存后防抖 / 轮询 `head.json` / 手动（R13.7）
+- [ ] 12.9 离线队列和指数退避；403 不重试（R13.8）
+- [ ] 12.10 集成测试：Docker 里跑 MinIO，模拟双客户端（并发修改、删除对修改、断网中途恢复、大文件分片）
 
-**验证**:
-- 三平台均可成功打包
-- 触发更新后应用内弹窗提示下载
+**验证**: proptest 跑 1 万个随机场景都不丢数据；MinIO 集成测试全绿；R2 / OSS 各做一次真实环境冒烟
+
+### Task 13: 同步 UI、冲突处理与恢复
+**覆盖**: R13.1（UI）、R13.5（UI）、R13.9、R13.10
+- [ ] 13.1 同步设置表单、测试连接的逐项结果展示
+- [ ] 13.2 状态指示和同步面板（日志 / 待同步 / 冲突）（R13.9）
+- [ ] 13.3 冲突列表和对比视图（左右 diff），以及保留此版本 / 另一版本 / 都保留（R13.5）
+- [ ] 13.4 欢迎页“从 S3 同步已有 Vault”流程（R13.10）
+- [ ] 13.5 `plugins.json` 同步后提示安装插件（接口先预留，T16 再实现）
+
+**验证**: 双设备人工验收：A 保存后 B 在 ≤ 90 秒内收到；同一文件双端修改产生冲突副本，可以对比和处理
+
+### Task 14: 端到端加密
+**覆盖**: R14
+- [ ] 14.1 KDF（Argon2id）+ HKDF 密钥分离、keycheck、恢复密钥导出
+- [ ] 14.2 内容加解密格式（R14.2），配合 RemoteStore 的装饰器透明接入
+- [ ] 14.3 对象名 HMAC 和 meta hash HMAC
+- [ ] 14.4 新设备接入流程（R14.3）、密钥存入 SecretStore
+- [ ] 14.5 “重新上传”向导：开启 / 关闭加密、修改密码（R14.4）
+- [ ] 14.6 测试：密码错误、密文被篡改（GCM 校验失败）、跨平台互通（桌面加密 → 移动端解密）
+
+**验证**: 用 S3 浏览器查看远端，看不到任何明文文件名和内容；三个测试场景通过；移动端 KDF 耗时 ≤ 2 秒
 
 ---
 
-## Task 12: 性能基准与文档
-**目标**: 性能基线 + 用户文档 + 开发者文档。
+## M5 移动端
 
-- [ ] SubTask 12.1: 编写性能测试：10,000 笔记样本库
-- [ ] SubTask 12.2: 编写用户手册（中文）：快速开始、双向链接、图谱、插件、同步
-- [ ] SubTask 12.3: 编写开发者文档：架构、插件 API、贡献指南
-- [ ] SubTask 12.4: 录制 5 分钟演示视频
+### Task 15: 移动端完整体验
+**覆盖**: R17、R2（移动端）、R6.5（长按）
+- [ ] 15.1 移动端 Vault 存储位置与导入 / 导出 zip（R17.1）
+- [ ] 15.2 单栏界面、抽屉、底部弹层、手势、安全区和横竖屏（R17.2）
+- [ ] 15.3 键盘上方的编辑工具栏（R17.2）
+- [ ] 15.4 生命周期：进后台时保存和推送，回前台时扫描和同步（R17.3）
+- [ ] 15.5 能力降级（R17.4），性能调优以达到 R19 的移动端目标
+- [ ] 15.6 正式实现 SecretStore 的移动端版本（承接 T2 的选型）
+- [ ] 15.7 商店上架准备：图标、启动屏、隐私清单（iOS PrivacyInfo）、Play 数据安全表单
 
-**验证**:
-- `pnpm bench` 报告：索引 / 搜索 / 同步时延
-- 文档可在本地 `vitepress dev` 浏览
+**验证**: 在 iPhone 12 和 Pixel 6a 真机上走完 checklist 的“移动端”一节；5k 样本库达到 R19 移动端目标
 
 ---
 
-# Task Dependencies
-- Task 2 依赖 Task 1
-- Task 3 依赖 Task 2
-- Task 4 依赖 Task 3
-- Task 5 依赖 Task 2
-- Task 6 依赖 Task 4
-- Task 7 依赖 Task 3
-- Task 8 依赖 Task 2
-- Task 9 依赖 Task 1
-- Task 10 依赖 Task 1
-- Task 11 依赖 Task 1 ~ 9 全部
-- Task 12 依赖 Task 1 ~ 9 全部
+## M6 插件
+
+### Task 16: 插件系统
+**覆盖**: R15、R20.1
+- [ ] 16.1 `notego-plugin://` 协议处理器（下发 CSP、只读访问插件目录）
+- [ ] 16.2 PluginHost：创建 / 销毁 iframe、postMessage RPC（请求 ID、超时、错误传递）
+- [ ] 16.3 权限模型：安装时确认，前端和 Rust 两层校验（R15.3）
+- [ ] 16.4 API 实现（R15.3 表格里的全部 API）；`net.fetch` 由 Rust 代理并检查域名白名单
+- [ ] 16.5 UI 扩展点：状态栏、ribbon、侧边栏视图、设置页、代码块渲染器
+- [ ] 16.6 故障隔离：超时、崩溃计数、自动禁用（R15.6）
+- [ ] 16.7 registry：`notego-plugins/registry` 仓库、ed25519 签名脚本；市场 UI；安装时校验 sha256；跨设备安装提示（R15.4）
+- [ ] 16.8 开发者模式：加载本地文件夹、热重载、DevTools（R15.5）
+- [ ] 16.9 `plugins-sdk`：TS 类型定义、脚手架模板；示例插件“字数统计”（状态栏）和“Mermaid 以外的图表代码块”
+- [ ] 16.10 越权测试集：直接 `fetch`、访问 `parent.document`、读取 Vault 外路径、未声明权限时调用 API
+
+**验证**: 示例插件在桌面和移动端都能运行；越权测试集全部被拦截
+
+---
+
+## M7 发布 v1.0
+
+### Task 17: 打包、签名与更新
+**覆盖**: R1.3、R18
+- [ ] 17.1 桌面打包：MSI + NSIS、DMG（universal）、AppImage + deb
+- [ ] 17.2 签名：Windows（Azure Trusted Signing / OV）、macOS（Developer ID + 公证）、Linux（SHA256SUMS + 签名）
+- [ ] 17.3 `tauri-plugin-updater`：生成 ed25519 密钥并安全保管、生成 `latest.json`、更新提示 UI（R18.2）
+- [ ] 17.4 移动端发布：TestFlight / App Store、Google Play 内测轨道、签名 APK
+- [ ] 17.5 发布流水线：tag → 构建 → 签名 → changelog → Release（R18.3）
+
+**验证**: 5 个平台安装包都能安装运行、没有“未知发布者”警告；用旧版本能检测到并升级到新版本
+
+### Task 18: 性能回归、测试补全与文档
+**覆盖**: R19、R21、文档
+- [ ] 18.1 `pnpm bench`：汇总 R19 全部指标，CI 每晚运行，性能下降超过 10% 时告警
+- [ ] 18.2 桌面 E2E 用例补全（WebdriverIO + tauri-driver）：覆盖 checklist 里标为 [自动] 的条目
+- [ ] 18.3 诊断包导出、日志滚动（R21.1、R21.2）
+- [ ] 18.4 用户手册（中文，VitePress）：快速开始、链接与嵌入、搜索语法、图谱、同步与加密（含 R2 / OSS / MinIO 配置示例）、插件、移动端
+- [ ] 18.5 开发者文档：架构、ADR、插件 API 参考（从 SDK 类型生成）、贡献指南
+- [ ] 18.6 5 分钟演示视频
+
+**验证**: checklist 全部勾选且附有证据；`pnpm docs:dev` 能在本地浏览文档
+
+---
+
+## Task 依赖
+
+| Task | 依赖 | 可并行 |
+|---|---|---|
+| T1 工程骨架 | — | — |
+| T2 平台适配 | T1 | T3、T4 |
+| T3 Vault | T1 | T2、T4 |
+| T4 解析器 | T1 | T2、T3 |
+| T5 索引 | T3、T4 | — |
+| T6 链接 / 重命名 | T5 | T7 |
+| T7 外壳 / 命令 / 主题 | T3 | T5、T6 |
+| T8 编辑器 | T6、T7 | T9 |
+| T9 阅读渲染 | T4（共享测试用例）、T6、T7 | T8 |
+| T10 搜索 / 导航 | T5、T7 | T11、T12 |
+| T11 图谱 | T6、T7 | T10、T12 |
+| T12 同步引擎 | T2、T3、T5 | T8–T11 |
+| T13 同步 UI | T7、T12 | T14 |
+| T14 E2EE | T12 | T13 |
+| T15 移动端 | T2、T8、T9、T10、T13 | T16 |
+| T16 插件 | T7、T8、T9、T10 | T15 |
+| T17 打包 / 更新 | T1、T2；正式发布还需 T1–T16 全部完成 | 17.1–17.3 可以提前 |
+| T18 性能 / 文档 | 18.1 依赖 T5；其余依赖 T1–T16 | — |
+
+```mermaid
+flowchart LR
+  T1 --> T2 & T3 & T4
+  T3 --> T5
+  T4 --> T5
+  T5 --> T6
+  T3 --> T7
+  T6 --> T8 & T9 & T11
+  T7 --> T8 & T9 & T10 & T11 & T13
+  T5 --> T10 & T12
+  T2 --> T12
+  T12 --> T13 & T14
+  T8 & T9 & T10 & T13 --> T15
+  T8 & T9 & T10 --> T16
+  T15 & T16 --> T17 & T18
+```

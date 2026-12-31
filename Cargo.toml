@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/notego-core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+
+[workspace.dependencies]
+notego-core = { path = "crates/notego-core" }
+serde = { version = "1", features = ["derive"] }
+specta = "=2.0.0-rc.29"
+specta-typescript = "0.0.16"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }

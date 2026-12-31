@@ -29,11 +29,8 @@ dist-ssr
 *.sw?
 
 # Rust / Tauri
-src-tauri/target
-src-tauri/Cargo.lock
+/target
 src-tauri/gen
-
-# Tauri build outputs
 **/tauri.exe
 **/NoteGo.exe
 **/NoteGo.app

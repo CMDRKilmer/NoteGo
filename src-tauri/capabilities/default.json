@@ -1,18 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "NoteGo 默认权限配置",
+  "description": "Minimal capability for the main window: core defaults only, no fs/shell/http plugins.",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "core:window:default",
-    "core:webview:default",
-    "core:event:default",
-    "core:app:default",
-    "core:path:default",
-    "dialog:default",
-    "dialog:allow-open",
-    "dialog:allow-save",
-    "updater:default"
-  ]
+  "permissions": ["core:default"]
 }

@@ -1,0 +1,16 @@
+# Generated / build outputs
+dist
+coverage
+node_modules
+target
+src-tauri/gen
+src-tauri/target
+src-tauri/icons
+src/bindings.ts
+
+# Lockfile
+pnpm-lock.yaml
+Cargo.lock
+
+# Specs and scratch
+.trae

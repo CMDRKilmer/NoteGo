@@ -1,0 +1,8 @@
+[package]
+name = "notego-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Platform-independent core library for NoteGo; must never depend on Tauri"
+
+[dependencies]
